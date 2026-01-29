@@ -240,10 +240,20 @@ func (m Mysql) QueryAsUser(ctx context.Context, query string, user *DatabaseUser
 }
 
 func (m Mysql) createDatabase(ctx context.Context, admin *DatabaseUser) error {
-	create := fmt.Sprintf("CREATE DATABASE IF NOT EXISTS `%s`;", m.Database)
+	log := log.FromContext(ctx)
+	
+	// Check if database exists first to avoid metadata locking in clustered environments
+	check := fmt.Sprintf("SELECT SCHEMA_NAME FROM INFORMATION_SCHEMA.SCHEMATA WHERE SCHEMA_NAME = '%s';", m.Database)
+	if m.isRowExist(ctx, check, admin) {
+		log.V(2).Info("database already exists, skipping creation", "database", m.Database)
+		return nil
+	}
 
+	// Database doesn't exist, create it now
+	create := fmt.Sprintf("CREATE DATABASE `%s`;", m.Database)
 	err := m.executeQuery(ctx, create, admin)
 	if err != nil {
+		log.Error(err, "failed to create database", "database", m.Database)
 		return err
 	}
 
